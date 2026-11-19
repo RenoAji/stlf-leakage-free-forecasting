@@ -1,0 +1,11 @@
+name: stlf
+channels:
+  - https://conda.anaconda.org/conda-forge
+dependencies:
+  - ipykernel
+  - matplotlib
+  - numpy
+  - pandas
+  - python=3.11
+  - scikit-learn
+

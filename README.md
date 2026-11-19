@@ -22,7 +22,8 @@ stlf-leakage-free-forecasting/
 ├── data/
 │   └── raw/                          # Folder dataset mentah (TIDAK di-commit ke Git)
 │       └── household_power_consumption.txt   # (di-ignore oleh .gitignore)
-├── requirements.txt                  # Daftar dependensi Python
+├── environment.yml                   # Konfigurasi environment Conda `stlf` (direkomendasikan)
+├── requirements.txt                  # Daftar dependensi Python (fallback pip/Colab)
 ├── .gitignore                        # Pola file yang dikecualikan dari version control
 └── README.md                         # Dokumentasi proyek (file ini)
 ```
@@ -32,7 +33,8 @@ stlf-leakage-free-forecasting/
 | `notebooks/` | Berisi *notebook* Jupyter untuk setiap tahap penelitian (Minggu 2, 3, dst.). |
 | `src/` | Modul Python *reusable* (pipeline preprocessing, feature engineering, modeling, evaluation). |
 | `data/raw/` | Dataset mentah (`household_power_consumption.txt`). **Dikecualikan dari Git** via `.gitignore`. |
-| `requirements.txt` | Daftar pustaka Python yang dibutuhkan (`numpy`, `pandas`, `matplotlib`, `scikit-learn`, `jupyter`, `ipykernel`, `xgboost`). |
+| `environment.yml` | Konfigurasi environment Conda bernama `stlf` (Python 3.11, dependensi inti). **Direkomendasikan** untuk reproduksi identik. |
+| `requirements.txt` | Daftar pustaka Python minimal (`numpy`, `pandas`, `matplotlib`, `scikit-learn`, `xgboost`, `jupyter`, `ipykernel`). Untuk pip/virtualenv/Colab. |
 | `.gitignore` | Mencegah *commit* file data besar, virtual environment, cache, dan *checkpoint* Jupyter. |
 
 ---
@@ -129,34 +131,61 @@ Semua langkah preprocessing dieksekusi **terpisah per partisi** setelah *split* 
 
 ---
 
-## 🚀 Cara Menjalankan (Setup & Run)
+## 🚀 Panduan Instalasi & Menjalankan Notebook
 
 ### 1. Prasyarat
-- Python **≥ 3.10**
+- **Conda** (Miniconda/Anaconda) — **direkomendasikan** untuk reproduksi environment identik
+- Atau: Python **≥ 3.10** + `pip` + `virtualenv`
 - Git
 - (Opsional) GitHub CLI `gh` untuk manajemen repositori
 
-### 2. Kloning & Setup Environment
+---
+
+### 2. Kloning Repositori
 ```bash
-# Kloning repositori
 git clone https://github.com/<USERNAME>/stlf-leakage-free-forecasting.git
 cd stlf-leakage-free-forecasting
+```
 
-# Buat virtual environment
+---
+
+### 3. Setup Environment — **Pilih Satu Opsi**
+
+#### 🟢 Opsi 1 — Conda `stlf` (Direkomendasikan)
+Menggunakan `environment.yml` untuk reproduksi **identik** (Python 3.11, versi pustaka terkunci):
+```bash
+# Buat environment dari file konfigurasi
+conda env create -f environment.yml
+
+# Aktifkan environment
+conda activate stlf
+
+# Registrasi kernel Jupyter (supaya kernel "Python (stlf)" muncul di JupyterLab/Notebook)
+python -m ipykernel install --user --name stlf --display-name "Python (stlf)"
+```
+
+#### 🔵 Opsi 2 — Pip / Virtualenv / Google Colab
+Menggunakan `requirements.txt` (versi pustaka fleksibel, cocok untuk Colab/venv ringan):
+```bash
+# Buat virtual environment (Linux/macOS)
 python -m venv .venv
-source .venv/bin/activate   # Linux/macOS
-# .venv\Scripts\activate    # Windows
+source .venv/bin/activate
+# Windows: .venv\Scripts\activate
 
 # Install dependensi
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# Registrasi kernel Jupyter (opsional, agar kernel terdeteksi di JupyterLab/Notebook)
+# Registrasi kernel Jupyter (opsional)
 python -m ipykernel install --user --name=stlf-env --display-name "Python (stlf-env)"
 ```
 
-### 3. Menyiapkan Dataset
-1. Unduh `household_power_consumption.txt` dari [Kaggle](https://www.kaggle.com/datasets/uciml/electric-power-consumption-data-set) atau UCI.
+> **Catatan:** File `requirements.txt` **tidak** mengunci versi patch (mis. `numpy` bukan `numpy==1.26.4`). Untuk reproduksi bit-for-bit, gunakan **Opsi 1 (Conda)**.
+
+---
+
+### 4. Menyiapkan Dataset
+1. Unduh `household_power_consumption.txt` dari [Kaggle](https://www.kaggle.com/datasets/uciml/electric-power-consumption-data-set) atau [UCI](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption).
 2. Letakkan file di folder `data/raw/`:
    ```bash
    mkdir -p data/raw
@@ -164,10 +193,13 @@ python -m ipykernel install --user --name=stlf-env --display-name "Python (stlf-
    ```
    > File ini **tidak akan di-commit** karena sudah terdaftar di `.gitignore`.
 
-### 4. Menjalankan Notebook
+---
+
+### 5. Menjalankan Notebook
 ```bash
-# Aktifkan environment jika belum
-source .venv/bin/activate
+# Pastikan environment aktif
+conda activate stlf        # Jika pakai Opsi 1
+# source .venv/bin/activate # Jika pakai Opsi 2
 
 # Jalankan Jupyter
 jupyter lab

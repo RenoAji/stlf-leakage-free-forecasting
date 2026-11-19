@@ -38,3 +38,7 @@ Thumbs.db
 # Environment
 .env
 *.env
+
+# Conda
+.conda/
+conda-meta/
