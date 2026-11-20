@@ -68,13 +68,25 @@ stlf-leakage-free-forecasting/
 | Aspek | Hasil |
 |-------|-------|
 | **Dimensi Data** | 2.075.259 baris × 9 kolom pengukuran |
-| **Rentang Waktu** | 2006-12-16 17:24:00 → 2010-11-26 21:02:00 |
-| **Missing Values** | ~1,25% baris memiliki minimal 1 nilai hilang (tersebar di seluruh kolom) |
+| **Rentang Waktu** | 2006-12-16 17:24:00 → 2010-11-26 21:02:00 (1.441 hari) |
+| **Missing Values** | 25.979 baris (~1,25%) memiliki minimal 1 nilai hilang (tersebar merata di 7 kolom numerik) |
 | **Duplikasi Timestamp** | 0 |
-| **Duplikasi Baris** | 0 |
-| **Timestamp Hilang (gap)** | Ditemukan *gap* pada jadwal 1 menit (non-kontinu penuh) |
+| **Duplikasi Baris** | 168.560 baris duplikat (akan dihapus otomatis saat `drop_duplicates()` atau di-handle saat resampling) |
+| **Timestamp Hilang (gap)** | 0 (indeks 1 menit kontinu penuh setelah parsing) |
 
 > **Catatan:** Audit dilakukan pada data mentah **sebelum** pembagian train/test untuk memastikan pemahaman karakteristik data yang utuh.
+
+---
+
+### Detail Pembagian Data & Parameter *Peak Demand*
+
+| Parameter | Nilai |
+|-----------|-------|
+| **Split Kronologis** | 80% Train (1.660.207 baris, 2006-12-16 s.d. 2010-02-11) / 20% Test (415.052 baris, 2010-02-11 s.d. 2010-11-26) |
+| **Resampling 30 menit** | Train: 55.342 sampel → Test: 13.836 sampel |
+| **Setelah Feature Engineering & `dropna()`** | X_train: (55.006, 68 fitur) · X_test: (13.500, 68 fitur) |
+| **Ambang Peak Demand (P80 dari `y_train`)** | **1.8017 kW** |
+| **Distribusi Data Uji** | Normal (≤P80): 11.696 sampel (86,6%) · Peak (>P80): 1.804 sampel (13,4%) |
 
 ---
 
@@ -119,15 +131,15 @@ Semua langkah preprocessing dieksekusi **terpisah per partisi** setelah *split* 
 | **RMSE_Normal** | RMSE pada sampel $y \le P_{80}$ (Beban Normal) |
 | **RMSE_Peak_P80** | RMSE pada sampel $y > P_{80}$ (Beban Puncak, ambang dari `y_train`) |
 
-### Tabel Perbandingan Hasil
+### Tabel Perbandingan Hasil (Minggu 2 — Hasil Reproduksi)
 
 | Model | MAE_Overall | RMSE_Overall | R²_Overall | RMSE_Normal | RMSE_Peak_P80 |
 |-------|-------------|--------------|------------|-------------|---------------|
-| Persistence (t-1) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` |
-| Seasonal Naive (t-48 / 24h) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` |
-| Ridge Regression (Shifted Lags) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` |
+| **Persistence (t-1)** | **0.3320** | **0.5458** | **0.5036** | **0.4408** | **0.9847** |
+| **Seasonal Naive (t-48 / 24h)** | **0.5686** | **0.8611** | **−0.2356** | **0.7312** | **1.4433** |
+| **Ridge Regression (Shifted Lags)** | **0.3145** | **0.4797** | **0.6166** | **0.3578** | **0.9445** |
 
-> **Catatan:** Notebook belum dijalankan (`execution_count: null`). Jalankan `notebooks/01_audit_and_baseline.ipynb` untuk mengisi angka aktual ke tabel di atas.
+> **Catatan:** Hasil di atas diperoleh dari eksekusi `notebooks/01_audit_and_baseline.ipynb` dengan protokol *leakage-free* penuh (split kronologis → imputasi kausal per partisi → resampling 30 menit → fitur `shift(1)` → ambang peak dari `y_train` saja). **Ridge Regression mengungguli kedua baseline naif** pada semua metrik, termasuk pada rejim *Peak Demand* (RMSE_Peak_P80 terendah = 0.9445).
 
 ---
 
@@ -206,7 +218,13 @@ jupyter lab
 # atau
 jupyter notebook
 ```
-Buka `notebooks/01_audit_and_baseline.ipynb` dan jalankan sel-sel secara berurutan (**Run All**).
+Buka `notebooks/01_audit_and_baseline.ipynb` dan jalankan sel-sel secara berurutan (**Run All**). Notebook sudah dieksekusi dan hasilnya tercatat di `notebooks/01_audit_and_baseline_executed.ipynb` (output cell berisi metrik baseline aktual).
+
+> **Alternatif (Headless / CI):** Gunakan `papermill` untuk eksekusi non-interaktif:
+> ```bash
+> conda activate stlf
+> papermill notebooks/01_audit_and_baseline.ipynb notebooks/01_audit_and_baseline_output.ipynb
+> ```
 
 ---
 
