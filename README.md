@@ -16,9 +16,19 @@ Tujuan utama:
 ```
 stlf-leakage-free-forecasting/
 ├── notebooks/
-│   └── 01_audit_and_baseline.ipynb   # Notebook utama Minggu 2: Audit Data & Reproduksi Baseline
+│   ├── 01_audit_and_baseline.ipynb          # Minggu 2: Audit Data & Reproduksi Baseline (30 menit)
+│   ├── 02_daily_eda_and_stationarity.ipynb  # Minggu 3: EDA harian & uji ADF/KPSS
+│   └── 03_daily_experiments.ipynb           # Minggu 3: Walk-Forward, Repeated Holdout, Random Split
 ├── src/
-│   └── __init__.py                   # Paket Python (siap untuk modul helper Minggu 3+)
+│   ├── __init__.py                   # Paket Python
+│   ├── preprocessing.py              # Agregasi harian, kebijakan missing, fitur kausal
+│   ├── evaluation.py                 # Stasioneritas, P80, walk-forward, holdout, random split
+│   ├── run_experiments.py            # Skrip utama pipeline Minggu 3
+│   └── build_notebooks.py            # Generator notebook 02 & 03 (via nbformat)
+├── results/
+│   ├── metrics.csv                   # Tabel lengkap metrik B0/B1/A/B/C/C-RH/D
+│   └── audit_and_stationarity.json   # ADF, KPSS, sensitivitas X%, P80, uji H1/H2
+├── figures/                          # 5 grafik 300 dpi hasil eksperimen
 ├── data/
 │   └── raw/                          # Folder dataset mentah (TIDAK di-commit ke Git)
 │       └── household_power_consumption.txt   # (di-ignore oleh .gitignore)
@@ -228,11 +238,85 @@ Buka `notebooks/01_audit_and_baseline.ipynb` dan jalankan sel-sel secara berurut
 
 ---
 
+## 📈 Eksperimen Minggu 3 — Resolusi Harian (kWh/hari)
+
+Eksperimen utama Minggu 3 memakai **resolusi harian** (target `energy_kwh`, kWh/hari) dengan protokol 100% kausal:
+
+- **Split kronologis 3 partisi SEBELUM imputasi/agregasi** (`shuffle=False`):
+  - Train `2006-12-16` → `2008-11-30`
+  - Validation `2008-12-01` → `2009-11-30`
+  - Test `2009-12-01` → `2010-11-26` (**dibekukan**: tidak dipakai untuk tuning/ambang).
+- **Kebijakan missing value kausal:** `ffill` per partisi (tanpa `bfill` lintas masa depan). Hari dengan `missing_pct > X%` → `is_valid_target=False`.
+- **Sensitivitas ambang `X%`** hanya Train → Validation (Ridge + Skenario C). Terpilih **X = 10%**.
+- **Fitur kausal (`shift(1)`):** A (kalender), B (A + `lag_1`, `lag_7`), C (B + `rolling_mean_7`, `rolling_mean_14`).
+- **Ambang peak P80** dihitung **eksklusif dari `y_train` bersih** = **34.5748 kWh/hari**.
+- **Tuning hyperparameter ringan** (alpha Ridge; max_depth/n_estimators RF & XGB) **hanya pada Validation**.
+- **Walk-Forward Validation (expanding window)** pada Test: untuk hari `t`, `StandardScaler` + model di-fit ulang hanya pada data valid hingga `t-1`. Model stokastik (RF/XGB) dievaluasi across 5 seed `[42,123,456,789,2026]` → `mean ± std`.
+
+### Uji Stasioneritas `y_train` (n = 699)
+
+| Uji | Statistik | p-value | Kesimpulan |
+|-----|-----------|---------|------------|
+| **ADF** | −2.3345 | 0.1611 | Tidak stasioner (H0 unit root tidak ditolak) |
+| **KPSS** | 0.3276 | 0.1000 | Stasioner (H0 stasioner tidak ditolak) |
+| **Gabungan** | — | — | **Ambigu** (kedua uji tidak sepakat) |
+
+> Hasil ambigu menegaskan pentingnya validasi kronologis (walk-forward) dan bukan asumsi stasioneritas naif.
+
+### Tabel Hasil Test (Walk-Forward, `Dec 2009 – Nov 2010`, 331 hari)
+
+| Skenario | Model | MAE_Overall | RMSE_Overall | R²_Overall | MAE_Normal | MAE_Peak | RMSE_Peak |
+|----------|-------|-------------|--------------|------------|------------|----------|-----------|
+| B0 | Naïve (`y_{t-1}`) | 5.2451 | 7.2189 | 0.2257 | 4.6244 | 9.0906 | 11.1116 |
+| B1 | Seasonal Naïve (`y_{t-7}`) | 6.1790 | 8.3175 | −0.0279 | 5.8349 | 8.3105 | 10.9980 |
+| A | Ridge | 6.4623 | 8.2068 | −0.0048 | 5.6734 | 11.1169 | 12.0799 |
+| A | RandomForest | 5.0344 ± 0.0085 | 6.7541 | 0.3194 | 4.6007 | 7.5933 | 8.9580 |
+| A | XGBoost | 4.9583 ± 0.0061 | 6.6776 | 0.3347 | 4.5566 | 7.3279 | 8.7036 |
+| B | Ridge | 4.7916 | 6.3218 | 0.4014 | 4.2957 | 7.8617 | 9.9023 |
+| B | RandomForest | 4.4462 ± 0.0089 | 6.1053 | 0.4417 | 3.9947 | 7.2419 | 9.1878 |
+| B | XGBoost | 4.4618 ± 0.0159 | 6.1572 | 0.4322 | 4.0704 | 6.8853 | 8.8322 |
+| C | Ridge | 4.4364 | 6.0163 | 0.4622 | 4.0115 | 7.0690 | 9.2223 |
+| **C** | **RandomForest (terbaik)** | **4.1941 ± 0.0208** | **5.8120** | **0.4981** | **3.7748** | **6.7918** | **8.8481** |
+| C | XGBoost | 4.2687 ± 0.0182 | 5.9322 | 0.4771 | 3.8718 | 6.7273 | 8.7875 |
+| C (Repeated Holdout) | RandomForest | 4.8188 ± 0.5822 | 6.2758 | — | — | — | — |
+| D (Random Split) | Ridge | 5.1458 ± 0.1886 | 6.9787 | 0.5106 | 4.3411 | 9.2457 | 11.4592 |
+| D (Random Split) | RandomForest | 4.8589 ± 0.1557 | 6.6868 | 0.5517 | 4.0797 | 8.7986 | 10.8197 |
+| D (Random Split) | XGBoost | 4.7992 ± 0.1634 | 6.5617 | 0.5682 | 4.1018 | 8.3320 | 10.3110 |
+
+### Uji Hipotesis
+
+- **H1 (C vs B1):** Model terbaik Skenario C (RandomForest) **mengungguli** Seasonal Naïve `y_{t-7}` — MAE turun **32.12%** (4.1941 vs 6.1790). ✅ **H1 didukung.**
+- **H2 (Random Split vs Kronologis):** Pada dataset harian ini, **Random Split (D) justru TIDAK lebih optimistis** — MAE D lebih tinggi dari C kronologis (Ridge: C 4.4364 vs D 5.1458; RF: C 4.1941 vs D 4.8589; XGB: C 4.2687 vs D 4.7992). ❌ **H2 tidak didukung** pada resolusi harian ini; bias optimistis tidak teramati karena expanding-window walk-forward memanfaatkan data terkini yang lebih informatif.
+
+### Cara Menjalankan Eksperimen Minggu 3
+
+```bash
+# 1. Aktifkan environment & pasang dependensi tambahan (statsmodels, xgboost)
+conda activate stlf
+conda install -c conda-forge statsmodels xgboost   # atau: pip install -r requirements.txt
+
+# 2. Jalankan seluruh pipeline (agregasi, stasioneritas, tuning, walk-forward,
+#    repeated holdout, random split, simpan CSV/JSON, buat 5 grafik 300 dpi)
+python -m src.run_experiments
+
+# 3. (Opsional) Generate ulang notebook 02 & 03 via nbformat, lalu eksekusi
+python -m src.build_notebooks
+PYTHONNOUSERSITE=1 python -m nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.kernel_name=stlf notebooks/02_daily_eda_and_stationarity.ipynb
+PYTHONNOUSERSITE=1 python -m nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.kernel_name=stlf notebooks/03_daily_experiments.ipynb
+```
+
+> Output: `results/metrics.csv`, `results/audit_and_stationarity.json`, dan `figures/fig01`–`fig05`.
+> **Catatan runtime:** walk-forward refit harian untuk RF/XGB (5 seed) atas 331 hari × 3 skenario membutuhkan ±1 jam CPU; gunakan terminal yang tidak terputus.
+
+---
+
 ## 🗓️ Rencana Minggu Depan (Ringkas)
 
 | Minggu | Fokus |
 |--------|-------|
-| **Minggu 3** | *Feature Engineering* lanjutan (interaksi, dekomposisi, eksogen cuaca/kalender), *Hyperparameter Tuning* (XGBoost, LightGBM, MLP), *Walk-Forward Validation* (expanding/sliding window). |
+| ~~**Minggu 3**~~ | ~~Feature Engineering, Hyperparameter Tuning, Walk-Forward Validation~~ **✅ selesai (lihat bagian Eksperimen Minggu 3).** |
 | **Minggu 4** | Analisis *residual* & *error decomposition*, *conformal prediction* untuk *prediction intervals*, laporan akhir & presentasi. |
 
 ---

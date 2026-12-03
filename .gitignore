@@ -6,6 +6,11 @@ data/
 *.pkl
 *.pickle
 
+# Hasil eksperimen Minggu 3 (ikutsertakan artefak laporan)
+!results/metrics.csv
+!results/*.json
+!figures/*.png
+
 # Python
 __pycache__/
 *.py[cod]
